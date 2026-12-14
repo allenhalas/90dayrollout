@@ -5,6 +5,19 @@ import { env, json, admin, syncToSheet, crmRecord } from './_lib/util.mjs';
 // Events: checkout.session.completed, customer.subscription.created,
 //         customer.subscription.updated, customer.subscription.deleted
 export default async (req) => {
+  try {
+    return await handle(req);
+  } catch (e) {
+    // Shown in Stripe's delivery details and in Netlify > Logs > Functions
+    console.error('stripe-webhook failed:', e);
+    return json({ error: e.message || String(e) }, 500);
+  }
+};
+
+async function handle(req) {
+  for (const k of ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY']) {
+    if (!env(k)) throw new Error(`Missing Netlify environment variable ${k}`);
+  }
   const stripe = new Stripe(env('STRIPE_SECRET_KEY'));
   const raw = await req.text();
   let event;
@@ -18,8 +31,10 @@ export default async (req) => {
   const update = async (match, fields) => {
     let q = db.from('profiles').update(fields);
     q = match.userId ? q.eq('id', match.userId) : q.eq('stripe_customer_id', match.customer);
-    const { data } = await q.select().maybeSingle();
-    if (data) await syncToSheet(crmRecord(data));
+    const { data, error } = await q.select().maybeSingle();
+    if (error) throw new Error(`Supabase update failed: ${error.message}`);
+    if (!data) throw new Error(`No profile found for user ${match.userId || '-'} / customer ${match.customer}`);
+    await syncToSheet(crmRecord(data));
   };
 
   const obj = event.data.object;
@@ -38,7 +53,7 @@ export default async (req) => {
     }
   }
   return json({ received: true });
-};
+}
 
 function subFields(sub, customer) {
   const interval = sub.items?.data?.[0]?.price?.recurring?.interval;
