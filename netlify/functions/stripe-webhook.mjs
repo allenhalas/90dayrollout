@@ -1,0 +1,52 @@
+import Stripe from 'stripe';
+import { env, json, admin, syncToSheet, crmRecord } from './_lib/util.mjs';
+
+// Stripe -> Webhook endpoint: https://YOUR-SITE/.netlify/functions/stripe-webhook
+// Events: checkout.session.completed, customer.subscription.created,
+//         customer.subscription.updated, customer.subscription.deleted
+export default async (req) => {
+  const stripe = new Stripe(env('STRIPE_SECRET_KEY'));
+  const raw = await req.text();
+  let event;
+  try {
+    event = await stripe.webhooks.constructEventAsync(raw, req.headers.get('stripe-signature'), env('STRIPE_WEBHOOK_SECRET'));
+  } catch (e) {
+    return json({ error: `Bad signature: ${e.message}` }, 400);
+  }
+
+  const db = admin();
+  const update = async (match, fields) => {
+    let q = db.from('profiles').update(fields);
+    q = match.userId ? q.eq('id', match.userId) : q.eq('stripe_customer_id', match.customer);
+    const { data } = await q.select().maybeSingle();
+    if (data) await syncToSheet(crmRecord(data));
+  };
+
+  const obj = event.data.object;
+  switch (event.type) {
+    case 'checkout.session.completed': {
+      if (obj.mode !== 'subscription') break;
+      const sub = await stripe.subscriptions.retrieve(obj.subscription);
+      await update({ userId: obj.client_reference_id, customer: obj.customer }, subFields(sub, obj.customer));
+      break;
+    }
+    case 'customer.subscription.created':
+    case 'customer.subscription.updated':
+    case 'customer.subscription.deleted': {
+      await update({ userId: obj.metadata?.user_id, customer: obj.customer }, subFields(obj, obj.customer));
+      break;
+    }
+  }
+  return json({ received: true });
+};
+
+function subFields(sub, customer) {
+  const interval = sub.items?.data?.[0]?.price?.recurring?.interval;
+  const end = sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end;
+  return {
+    stripe_customer_id: customer,
+    subscription_status: sub.status,
+    plan: interval === 'year' ? 'annual' : 'monthly',
+    current_period_end: end ? new Date(end * 1000).toISOString() : null,
+  };
+}
