@@ -97,11 +97,69 @@ function shell(content, active = '') {
 
 // ======================================================================
 // AUTH VIEWS
-function authShell(inner) {
-  $app.innerHTML = `<div class="auth"><div class="auth-box">
+function authShell(inner, mode) {
+  if (mode !== 'login' && mode !== 'signup') {
+    $app.innerHTML = `<div class="auth"><div class="auth-box">
     <div class="auth-hero">${record(96)}<h1>90-Day Rollout</h1><p class="tagline">One task a day until release day</p></div>
     ${S.store.demo ? '<div class="banner" style="margin-bottom:16px">Preview mode: log in with any email. Nothing is sent anywhere.</div>' : ''}
-    <div class="card">${inner}</div></div></div>`;
+    <div class="card" id="authcard">${inner}</div></div></div>`;
+    return;
+  }
+  const other = mode === 'login'
+    ? '<a class="btn" href="#/signup">Start your free trial</a>'
+    : '<a class="btn" href="#top" id="totop">Start your free trial</a>';
+  const STEPS = [
+    ['shot-new', 'Set your release date', 'Add your single, EP or album and the day it comes out, up to 90 days away. Plan as many releases as you like.'],
+    ['shot-list', 'Get a day-by-day plan', 'We build a workback calendar with one task a day: cover art around 80 days out, distribution at 30, playlist pitching before the deadline, then press, radio, socials and your release show.'],
+    ['shot-task', 'Do one thing a day', 'Every morning at 8:00 you get a notification with that day\u2019s task. Each one comes with a short checklist, so you know exactly what to do.'],
+    ['shot-home', 'Watch it come together', 'A countdown and progress bar show how close you are. Move, edit or add tasks, copy them between releases, and export the calendar for your team.'],
+  ];
+  const FAQ = [
+    ['Does it post to my social media?', 'No. 90-Day Rollout is a planner. It tells you what to do and when; you do the posting, emailing and pitching yourself.'],
+    ['What if my release is more than 90 days away?', 'Set it up anyway. Your plan starts 90 days out, and you can look ahead at every task in the meantime.'],
+    ['What if I have less time?', 'The plan squeezes in the essentials and marks anything rushed. You can add any skipped task back by hand.'],
+    ['What\u2019s in the free trial?', 'Everything except exporting your calendar as a JPG or PDF. No card needed. After 7 days it\u2019s $4.99/month or $50/year, and your plans stay saved.'],
+  ];
+  $app.innerHTML = `<div class="land" id="top">
+    <div class="land-brand">${record(44)}<span class="word">90-Day Rollout</span></div>
+    <section class="land-hero">
+      <div class="land-pitch">
+        <div class="eyebrow">For independent artists</div>
+        <h1>Release day, planned backwards.</h1>
+        <p class="lead">Set your release date and 90-Day Rollout builds a plan from now until release, with one task every day. Cover art, distribution, press, radio, socials, your release show: each lands on the right day.</p>
+        <p class="trial">Free for 7 days. No card needed.</p>
+        <a class="small" href="#how" id="tohow">See how it works \u2193</a>
+      </div>
+      <div class="land-form">
+        ${S.store.demo ? '<div class="banner" style="margin-bottom:12px">Preview mode: log in with any email. Nothing is sent anywhere.</div>' : ''}
+        <div class="card" id="authcard">${mode === 'signup' ? '<h2 style="margin-bottom:14px">Start your free trial</h2>' : '<h2 style="margin-bottom:14px">Log in</h2>'}${inner}</div>
+      </div>
+      <div class="land-video">
+        <video src="media/explainer.mp4" poster="media/explainer-poster.jpg" controls playsinline preload="none" aria-label="32-second explainer video"></video>
+        <p class="small faint center" style="margin:8px 0 0">32-second walkthrough</p>
+      </div>
+    </section>
+    <section class="land-how" id="how">
+      <h2 class="center">How it works</h2>
+      ${STEPS.map(([img, t, d], i) => `<div class="how-row ${i % 2 ? 'flip' : ''}">
+        <div class="how-shot"><div class="mini-phone"><img src="img/${img}.jpg" alt="${esc(t)} screen" loading="lazy"></div></div>
+        <div class="how-text"><div class="eyebrow">Step ${i + 1}</div><h3>${esc(t)}</h3><p>${esc(d)}</p></div></div>`).join('')}
+      <p class="small faint center">Screens show a sample release.</p>
+    </section>
+    <section class="land-faq">
+      <h2 class="center">Questions</h2>
+      ${FAQ.map(([q, a]) => `<details class="card"><summary>${esc(q)}</summary><p class="muted">${esc(a)}</p></details>`).join('')}
+    </section>
+    <section class="land-cta center">
+      <h2>Your next release, one day at a time.</h2>
+      <p class="muted">Free for 7 days, then $4.99/month or $50/year. Cancel anytime.</p>
+      ${other}
+    </section>
+  </div>`;
+  const jump = (sel) => (e) => { e.preventDefault(); document.querySelector(sel).scrollIntoView({ behavior: 'smooth' }); };
+  $('#tohow').onclick = jump('#how');
+  $('#totop') && ($('#totop').onclick = jump('#top'));
+  window.scrollTo(0, 0);
 }
 
 function viewLogin() {
@@ -111,7 +169,7 @@ function viewLogin() {
     <div class="err" id="err"></div>
     <button class="btn block">Log in</button>
     <div class="row spread small"><a href="#/forgot">Forgot password?</a><a href="#/signup">Create an account</a></div>
-  </form>`);
+  </form>`, 'login');
   $('#f').addEventListener('submit', (e) => {
     e.preventDefault();
     busy(e.submitter || $('#f button'), async () => {
@@ -130,14 +188,14 @@ function viewSignup() {
     <button class="btn block">Create account</button>
     <p class="small muted center" style="margin:0">Free for 7 days, no card needed. Then $4.99/month or $50/year.</p>
     <div class="center small"><a href="#/login">Already have an account? Log in</a></div>
-  </form>`);
+  </form>`, 'signup');
   $('#f').addEventListener('submit', (e) => {
     e.preventDefault();
     busy($('#f button'), async () => {
       try {
         const r = await S.store.signUp({ username: $('#un').value.trim(), email: $('#em').value.trim(), password: $('#pw').value });
         if (r.needsConfirm) {
-          $('.card').innerHTML = `<div class="center stack"><h2>Check your email</h2><p class="muted">We sent a confirmation link to <b>${esc($('#em')?.value || 'your inbox')}</b>. Tap it to finish setting up your account.</p></div>`;
+          $('#authcard').innerHTML = `<div class="center stack"><h2>Check your email</h2><p class="muted">We sent a confirmation link to <b>${esc($('#em')?.value || 'your inbox')}</b>. Tap it to finish setting up your account.</p></div>`;
         } else { S.profile = null; go(''); }
       } catch (err) { $('#err').textContent = err.message; }
     });
@@ -156,7 +214,7 @@ function viewForgot() {
     e.preventDefault();
     busy($('#f button'), async () => {
       await S.store.resetPassword($('#em').value.trim());
-      $('.card').innerHTML = '<div class="center stack"><h2>Check your email</h2><p class="muted">If there’s an account with that email, a reset link is on its way.</p><a class="btn ghost" href="#/login">Back to log in</a></div>';
+      $('#authcard').innerHTML = '<div class="center stack"><h2>Check your email</h2><p class="muted">If there’s an account with that email, a reset link is on its way.</p><a class="btn ghost" href="#/login">Back to log in</a></div>';
     });
   });
 }
