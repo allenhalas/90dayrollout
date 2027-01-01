@@ -11,7 +11,7 @@ export default async (req) => {
 
   if (req.method === 'GET') {
     const { data, error } = await db.from('profiles')
-      .select('id, email, username, comped, is_admin, subscription_status, plan, created_at')
+      .select('id, email, username, comped, is_admin, subscription_status, plan, trial_ends_at, created_at')
       .order('created_at', { ascending: false }).limit(1000);
     if (error) return json({ error: error.message }, 500);
     return json({ users: data });

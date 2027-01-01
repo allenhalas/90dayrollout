@@ -1,5 +1,5 @@
 // 90-Day Rollout — app shell, router and views
-import { createStore, hasAccess } from './store.js';
+import { createStore, hasAccess, isPaid, inTrial, trialDaysLeft } from './store.js';
 import { generatePlan, addDays, diffDays, localToday, MAX_DAYS } from './planner.js';
 import { TASKS, EVERGREEN, CATEGORIES } from './task-library.js';
 import { registerSW, pushStatus, enablePush, disablePush, isIOS, isStandalone } from './push.js';
@@ -89,6 +89,7 @@ function shell(content, active = '') {
         ${link('account', 'account', ICON.user, 'Account')}
       </nav>
     </header>
+    ${inTrial(S.profile) && active !== 'subscribe' ? `<div style="max-width:1080px;margin:12px auto 0;padding:0 16px"><div class="banner row spread wrap"><span>Free trial: <b>${plural(trialDaysLeft(S.profile), 'day')} left</b>. Subscribe to keep your plan going and unlock JPG and PDF exports.</span><a class="btn sm" href="#/subscribe">Subscribe</a></div></div>` : ''}
     ${S.store.demo ? '<div style="max-width:1080px;margin:12px auto 0;padding:0 16px"><div class="banner">Preview mode: your data stays on this device. Billing, email and push turn on once it’s deployed to Netlify.</div></div>' : ''}
     <main>${content}</main>`;
   window.scrollTo(0, 0);
@@ -127,7 +128,7 @@ function viewSignup() {
     <div class="field"><label for="pw">Password</label><input class="input" id="pw" type="password" autocomplete="new-password" minlength="6" required></div>
     <div class="err" id="err"></div>
     <button class="btn block">Create account</button>
-    <p class="small muted center" style="margin:0">$4.99/month or $50/year after you sign up. Cancel anytime.</p>
+    <p class="small muted center" style="margin:0">Free for 7 days, no card needed. Then $4.99/month or $50/year.</p>
     <div class="center small"><a href="#/login">Already have an account? Log in</a></div>
   </form>`);
   $('#f').addEventListener('submit', (e) => {
@@ -240,7 +241,7 @@ function drawHome() {
       <div class="tools">
         <button class="btn sm quiet" id="add">+ Task</button>
         <button class="btn sm quiet" id="copy">Copy tasks</button>
-        <button class="btn sm quiet" id="export">Export</button>
+        <button class="btn sm quiet" id="export">${isPaid(S.profile) ? 'Export' : 'Export \u{1F512}'}</button>
         <button class="icon-btn" id="settings" aria-label="Project settings">${ICON.gear}</button>
       </div>
     </div>
@@ -400,6 +401,13 @@ function copyModal() {
 }
 
 function exportModal() {
+  if (!isPaid(S.profile)) {
+    modal('Export calendar', `<div class="stack center"><div style="display:flex;justify-content:center">${record(80)}</div>
+      <p style="margin:0">Exporting your rollout as a JPG or PDF is for members.</p>
+      <p class="muted small" style="margin:0">Subscribe for $4.99/month or $50/year to download your calendar and share it with your team.</p>
+      <a class="btn block" href="#/subscribe" data-close>See plans</a></div>`);
+    return;
+  }
   modal('Export calendar', `<p class="muted" style="margin-top:0">Share <b>${esc(S.project.title)}</b> with your team.</p>
     <div class="stack"><button class="btn block" id="jpg">Download JPG</button><button class="btn ghost block" id="pdf">Download PDF</button>
     <p class="small faint center" style="margin:0">The JPG matches the app’s look for phones and group chats. The PDF is white so it prints cleanly.</p></div>`, (root) => {
@@ -554,13 +562,14 @@ async function viewAccount() {
   const p = S.profile;
   let plan;
   if (p.comped) plan = `<span class="chip ok">Free access${p.is_admin ? ' · Owner' : ' · Beta'}</span>`;
-  else if (hasAccess(p)) plan = `<span class="chip ok">${p.plan === 'annual' ? 'Annual' : 'Monthly'} · ${esc(p.subscription_status)}</span>${p.current_period_end ? `<span class="small muted">Renews ${fmt(p.current_period_end.slice(0, 10), { month: 'long', day: 'numeric', year: 'numeric' })}</span>` : ''}`;
-  else plan = `<span class="chip warn">${p.subscription_status === 'none' ? 'No subscription' : esc(p.subscription_status)}</span>`;
+  else if (inTrial(p)) plan = `<span class="chip">Free trial</span><span class="small muted">${plural(trialDaysLeft(p), 'day')} left, ends ${fmt(new Date(p.trial_ends_at).toLocaleDateString('en-CA'), { month: 'long', day: 'numeric' })}</span>`;
+  else if (isPaid(p)) plan = `<span class="chip ok">${p.plan === 'annual' ? 'Annual' : 'Monthly'} · ${esc(p.subscription_status)}</span>${p.current_period_end ? `<span class="small muted">Renews ${fmt(p.current_period_end.slice(0, 10), { month: 'long', day: 'numeric', year: 'numeric' })}</span>` : ''}`;
+  else plan = `<span class="chip warn">${p.subscription_status === 'none' ? (p.trial_ends_at ? 'Trial ended' : 'No subscription') : esc(p.subscription_status)}</span>`;
 
   shell(`<div class="task-page stack">
     <div><div class="eyebrow">Account</div><h1>${esc(p.username)}</h1><p class="muted" style="margin:6px 0 0">${esc(p.email)}</p></div>
     <div class="card stack"><h3>Membership</h3><div class="row wrap">${plan}</div>
-      <div class="row wrap">${!p.comped && p.stripe_customer_id ? '<button class="btn ghost sm" id="portal">Manage billing</button>' : ''}${!hasAccess(p) ? '<a class="btn sm" href="#/subscribe">Subscribe</a>' : ''}</div></div>
+      <div class="row wrap">${!p.comped && p.stripe_customer_id ? '<button class="btn ghost sm" id="portal">Manage billing</button>' : ''}${!isPaid(p) ? '<a class="btn sm" href="#/subscribe">Subscribe</a>' : ''}</div></div>
     <div class="card stack"><h3>Daily reminders</h3>
       <p class="muted" style="margin:0">Get a push notification at 8:00 AM your time when a new task is ready.</p>
       <div id="push" class="row wrap"><span class="small muted">Checking…</span></div>
@@ -599,7 +608,9 @@ function viewSubscribe() {
   const trial = S.store.cfg?.trialDays;
   shell(`<div style="max-width:760px;margin:0 auto">
     <div class="center"><div class="eyebrow">Membership</div><h1>Go gold</h1>
-      <p class="muted" style="max-width:520px;margin:10px auto 0">One task a day, every day, until release day. Unlimited projects and calendars.${trial ? ` Start with a ${trial}-day free trial.` : ''}</p></div>
+      <p class="muted" style="max-width:520px;margin:10px auto 0">One task a day, every day, until release day. Unlimited projects and calendars.${trial ? ` Start with a ${trial}-day free trial.` : ''}</p>
+      ${inTrial(S.profile) ? `<div class="banner" style="margin-top:16px">You have ${plural(trialDaysLeft(S.profile), 'day')} left in your free trial. Subscribe now and your plan carries on without a break.</div>`
+        : (!isPaid(S.profile) && S.profile?.trial_ends_at) ? '<div class="banner" style="margin-top:16px">Your free trial has ended. Your projects and tasks are saved. Subscribe to pick up right where you left off.</div>' : ''}</div>
     <div class="plans">
       <div class="card plan"><div class="eyebrow">Monthly</div><div class="price">$4.99</div><div class="per">${esc(pr.monthly || 'per month')}</div><button class="btn block" data-plan="monthly">Choose monthly</button></div>
       <div class="card plan featured gold"><div class="ribbon">SAVE 16%</div><div class="eyebrow">Annual</div><div class="price">$50</div><div class="per">${esc(pr.annual || 'per year')}</div><button class="btn block" data-plan="annual">Choose annual</button></div>
@@ -615,11 +626,11 @@ async function viewWelcome() {
   shell(`<div class="empty">${record(110, true)}<h1>Welcome to the club</h1><p class="muted" id="wmsg">Confirming your membership…</p></div>`);
   for (let i = 0; i < 8; i++) {
     S.profile = await S.store.loadProfile();
-    if (hasAccess(S.profile)) break;
+    if (isPaid(S.profile)) break;
     await new Promise(r => setTimeout(r, 2000));
   }
   if (!$('#wmsg')) return;
-  if (hasAccess(S.profile)) { $('#wmsg').innerHTML = 'You’re in. Let’s plan a release.<br><br><a class="btn" href="#/">Get started</a>'; }
+  if (isPaid(S.profile)) { $('#wmsg').innerHTML = 'You’re in. Let’s plan a release.<br><br><a class="btn" href="#/">Get started</a>'; }
   else { $('#wmsg').innerHTML = 'Payment received. Your account will update in a minute. <a href="#/account">Check your account</a>.'; }
 }
 
@@ -630,9 +641,10 @@ async function viewAdmin() {
   const users = await S.store.adminUsers();
   const paid = users.filter(u => ['active', 'trialing'].includes(u.subscription_status) && !u.comped).length;
   const comped = users.filter(u => u.comped).length;
+  const trials = users.filter(u => inTrial(u)).length;
   shell(`<div class="stack">
     <div><div class="eyebrow">Admin</div><h1>Users</h1></div>
-    <div class="stats"><div class="card stat"><b>${users.length}</b><span>Accounts</span></div><div class="card stat"><b>${paid}</b><span>Paying</span></div><div class="card stat"><b>${comped}</b><span>Free / beta</span></div></div>
+    <div class="stats"><div class="card stat"><b>${users.length}</b><span>Accounts</span></div><div class="card stat"><b>${paid}</b><span>Paying</span></div><div class="card stat"><b>${trials}</b><span>On trial</span></div><div class="card stat"><b>${comped}</b><span>Free / beta</span></div></div>
     <form id="inv" class="card stack"><h3>Invite a beta tester</h3>
       <p class="small muted" style="margin:0">They get free access. Leave the password blank to email them an invite link, or set a temporary password to share yourself.</p>
       <div class="row wrap" style="gap:10px;align-items:flex-end">
@@ -642,7 +654,7 @@ async function viewAdmin() {
         <button class="btn">Invite</button></div></form>
     <div class="card table-wrap"><table class="table"><thead><tr><th>User</th><th>Status</th><th>Joined</th><th>Free access</th></tr></thead><tbody>
       ${users.map(u => `<tr><td><b>${esc(u.username)}</b><div class="small muted">${esc(u.email)}</div></td>
-        <td>${u.is_admin ? '<span class="chip">Owner</span>' : u.comped ? '<span class="chip ok">Beta</span>' : ['active', 'trialing'].includes(u.subscription_status) ? `<span class="chip ok">${esc(u.plan || 'paid')}</span>` : `<span class="chip warn">${esc(u.subscription_status)}</span>`}</td>
+        <td>${u.is_admin ? '<span class="chip">Owner</span>' : u.comped ? '<span class="chip ok">Beta</span>' : ['active', 'trialing'].includes(u.subscription_status) ? `<span class="chip ok">${esc(u.plan || 'paid')}</span>` : inTrial(u) ? `<span class="chip">Trial \u00b7 ${trialDaysLeft(u)}d left</span>` : `<span class="chip warn">${u.trial_ends_at ? 'Trial ended' : esc(u.subscription_status)}</span>`}</td>
         <td class="small muted">${u.created_at ? fmt(u.created_at.slice(0, 10)) : ''}</td>
         <td>${u.is_admin ? '' : `<label class="check"><input type="checkbox" data-comp="${u.id}" ${u.comped ? 'checked' : ''}><span class="small">Free</span></label>`}</td></tr>`).join('')}
     </tbody></table></div></div>`, 'admin');
@@ -663,6 +675,7 @@ async function viewAdmin() {
 // ======================================================================
 // ROUTER
 async function render() {
+  $$('.modal-bg').forEach(m => m.remove()); // close any open sheet when the page changes
   const raw = location.hash.replace(/^#\/?/, '');
   const parts = raw.split('?')[0].split('/').filter(Boolean);
   const route = parts[0] || '';

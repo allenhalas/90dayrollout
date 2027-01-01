@@ -16,6 +16,7 @@ create table if not exists public.profiles (
   current_period_end timestamptz,
   timezone text default 'America/Chicago',
   crm_synced boolean not null default false,
+  trial_ends_at timestamptz default (now() + interval '7 days'), -- 7-day free trial, no card
   created_at timestamptz not null default now()
 );
 
@@ -41,6 +42,7 @@ begin
   new.current_period_end := old.current_period_end;
   new.crm_synced := old.crm_synced;
   new.email := old.email;
+  new.trial_ends_at := old.trial_ends_at;
   return new;
 end $$;
 

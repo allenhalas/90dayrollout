@@ -31,8 +31,12 @@ export async function getCaller(req) {
   return { user: data.user, profile, db };
 }
 
-export const hasAccess = (p) =>
+// Paid = full access including exports. Trial = everything except exports, for 7 days, no card.
+export const isPaid = (p) =>
   !!p && (p.comped || p.is_admin || ['active', 'trialing'].includes(p.subscription_status));
+export const inTrial = (p) =>
+  !!p && !isPaid(p) && !!p.trial_ends_at && new Date(p.trial_ends_at) > new Date();
+export const hasAccess = (p) => isPaid(p) || inTrial(p);
 
 /** Upsert a row in the Google Sheet CRM via the Apps Script web app. Never throws. */
 export async function syncToSheet(record) {
@@ -43,6 +47,7 @@ export async function syncToSheet(record) {
       method: 'POST',
       headers: { 'content-type': 'text/plain;charset=utf-8' },
       body: JSON.stringify({ secret: env('GOOGLE_SHEET_SECRET', ''), ...record }),
+      signal: AbortSignal.timeout(5000), // never let a slow sheet hold up billing
     });
     return res.ok;
   } catch (e) {
@@ -54,7 +59,7 @@ export async function syncToSheet(record) {
 export const crmRecord = (p, extra = {}) => ({
   email: p.email,
   username: p.username,
-  status: p.comped ? 'comped' : p.subscription_status,
+  status: p.comped ? 'comped' : inTrial(p) ? 'trial' : (p.subscription_status === 'none' && p.trial_ends_at ? 'trial ended' : p.subscription_status),
   plan: p.plan || '',
   source: p.comped ? 'beta/comped' : 'signup',
   signed_up: p.created_at,

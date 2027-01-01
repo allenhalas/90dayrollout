@@ -5,8 +5,14 @@ import { generatePlan, addDays, diffDays, localToday } from './planner.js';
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Math.random().toString(36).slice(2) + Date.now().toString(36));
 const tz = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Chicago';
 
-export const hasAccess = (p) =>
+// Paid = full access including exports. Trial = everything except exports, for 7 days, no card.
+export const isPaid = (p) =>
   !!p && (p.comped || p.is_admin || ['active', 'trialing'].includes(p.subscription_status));
+export const inTrial = (p) =>
+  !!p && !isPaid(p) && !!p.trial_ends_at && new Date(p.trial_ends_at) > new Date();
+export const trialDaysLeft = (p) =>
+  inTrial(p) ? Math.max(1, Math.ceil((new Date(p.trial_ends_at) - new Date()) / 86400000)) : 0;
+export const hasAccess = (p) => isPaid(p) || inTrial(p);
 
 function planToRows(projectId, userId, plan) {
   return plan.tasks.map(t => ({
